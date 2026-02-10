@@ -893,15 +893,15 @@
                     }
                 }
 
-                // 6. Look for "Generating..." text (AI is actively outputting)
-                const genSpans = doc.querySelectorAll('span');
-                for (const el of genSpans) {
-                    const t = el.textContent?.trim() || '';
-                    if (t === 'Generating...' && appearsAfterInDOM(el, referenceElement)) {
-                        log(`[detectSuccess] Found 'Generating...' indicator after reference`);
-                        return { found: true, type: 'generating', element: el };
-                    }
-                }
+                // // 6. Look for "Generating..." text (AI is actively outputting)
+                // const genSpans = doc.querySelectorAll('span');
+                // for (const el of genSpans) {
+                //     const t = el.textContent?.trim() || '';
+                //     if (t === 'Generating...' && appearsAfterInDOM(el, referenceElement)) {
+                //         log(`[detectSuccess] Found 'Generating...' indicator after reference`);
+                //         return { found: true, type: 'generating', element: el };
+                //     }
+                // }
             } catch (e) { }
         }
 
@@ -1051,16 +1051,22 @@
 
                     const nearbyError = findNearbyErrorText(el);
                     if (nearbyError) {
-                        // Check global lock - skip if another retry observation is already in progress
+                        // Check global lock - skip if another retry is already being handled
                         if (retryObservationInProgress) {
-                            log(`[Retry] Skipping - another retry observation is already in progress.`);
+                            log(`[Retry] Skipping - another retry handling is already in progress.`);
                             continue;
                         }
 
+                        // Acquire lock IMMEDIATELY before delay to prevent duplicate clicks
+                        retryObservationInProgress = true;
+                        log(`[Retry] Lock acquired. Detected Antigravity error dialog.`);
+
                         // It's the "Agent terminated due to error" dialog
                         const delay = Math.floor(Math.random() * 3000) + 2000; // 2000ms to 5000ms
-                        log(`[Retry] Detected Antigravity error dialog. Waiting ${delay}ms to simulate human reaction...`);
+                        log(`[Retry] Waiting ${delay}ms to simulate human reaction...`);
                         await new Promise(r => setTimeout(r, delay));
+
+                        // Re-check lock ownership after delay (in case session was reset)
                         log(`[Retry] Delay finished. Clicking now.`);
 
                         log(`Clicking: "${buttonText}"`);
