@@ -764,7 +764,7 @@
 
     // --- RETRY CIRCUIT BREAKER ---
     const MAX_CONSECUTIVE_RETRY_FAILURES = 5;
-    const RETRY_OBSERVATION_TIMEOUT = 10000; // 10 seconds to observe retry outcome
+    const RETRY_OBSERVATION_TIMEOUT = 15000; // 15 seconds to observe retry outcome
     let consecutiveRetryFailures = 0;
     let retryCircuitBroken = false;
 
@@ -789,25 +789,26 @@
         }
     }
 
-    // Find the error container element that contains the retry button
-    function findErrorContainer(retryButton) {
-        // Look for common error container patterns
-        let el = retryButton;
-        for (let i = 0; i < 10 && el; i++) {
-            el = el.parentElement;
-            if (!el) break;
+    // Find the "Continue" text element in the conversation after clicking Retry.
+    // When Retry is clicked, a "Continue" message is sent into the conversation.
+    // We use this as the reference point to detect subsequent success/failure.
+    function findContinueReference(panelSelector) {
+        const panel = panelSelector ? document.querySelector(panelSelector) : document;
+        if (!panel) return null;
 
-            // Check for error indicators in the container
-            const hasErrorIcon = el.querySelector('svg[class*="error"], [class*="error-icon"], [class*="warning"]');
-            const hasErrorText = el.textContent?.includes('Error') || el.textContent?.includes('terminated');
-            const isLargeEnough = el.offsetHeight > 50;
-
-            if ((hasErrorIcon || hasErrorText) && isLargeEnough) {
-                return el;
+        // Look for elements whose direct text content is "Continue" (case-insensitive)
+        const candidates = panel.querySelectorAll('p, span, div');
+        let lastMatch = null;
+        for (const el of candidates) {
+            const directText = Array.from(el.childNodes)
+                .filter(n => n.nodeType === Node.TEXT_NODE)
+                .map(n => n.textContent.trim())
+                .join('');
+            if (directText.toLowerCase() === 'continue') {
+                lastMatch = el; // keep the last (most recent) one
             }
         }
-        // Fallback: return parent of retry button
-        return retryButton.parentElement?.parentElement || retryButton.parentElement;
+        return lastMatch;
     }
 
     // Check if elementA appears after elementB in DOM order
@@ -818,89 +819,140 @@
         return (position & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
     }
 
-    // Detect success signal: "Thought for" text or task block appearing AFTER the error element
+    // Detect success signal: new AI response content appearing AFTER the reference element.
+    // The model first shows "Thinking" then "Thought for Xs", and also outputs
+    // prose content, search results, file analysis blocks, etc.
     function detectSuccessSignalAfter(referenceElement) {
-        // Look for "Thought for" text (indicating AI is thinking again)
-        const allElements = document.querySelectorAll('*');
-        for (const el of allElements) {
-            if (el.textContent?.includes('Thought for') && appearsAfterInDOM(el, referenceElement)) {
-                return { found: true, type: 'thought', element: el };
+        if (!referenceElement) return { found: false };
+
+        // 1. Look for "Thinking" or "Thought for" text (AI thinking indicator)
+        const spans = document.querySelectorAll('span.cursor-pointer, span');
+        for (const el of spans) {
+            const t = el.textContent?.trim() || '';
+            if ((t === 'Thinking' || t.startsWith('Thought for')) && appearsAfterInDOM(el, referenceElement)) {
+                return { found: true, type: 'thinking', element: el };
             }
         }
 
-        // Look for task blocks (code output, file changes, etc.)
-        const taskBlocks = document.querySelectorAll('[class*="task"], [class*="code-block"], [class*="diff"]');
-        for (const block of taskBlocks) {
-            if (appearsAfterInDOM(block, referenceElement)) {
-                return { found: true, type: 'task_block', element: block };
+        // 2. Look for isolate blocks (contains the Thought for button)
+        const isolates = document.querySelectorAll('.isolate');
+        for (const el of isolates) {
+            if (appearsAfterInDOM(el, referenceElement)) {
+                return { found: true, type: 'isolate_block', element: el };
+            }
+        }
+
+        // 3. Look for animate-fade-in blocks (search results, file analysis, etc.)
+        const fadeIns = document.querySelectorAll('.animate-fade-in');
+        for (const el of fadeIns) {
+            if (appearsAfterInDOM(el, referenceElement)) {
+                return { found: true, type: 'fade_in_block', element: el };
+            }
+        }
+
+        // 4. Look for prose blocks (actual text output from the model)
+        const proseBlocks = document.querySelectorAll('[class*="prose"]');
+        for (const el of proseBlocks) {
+            if (appearsAfterInDOM(el, referenceElement)) {
+                return { found: true, type: 'prose_block', element: el };
+            }
+        }
+
+        // 5. Look for any new flex-row content blocks after reference
+        const rows = document.querySelectorAll('.flex.flex-row');
+        for (const el of rows) {
+            if (el.querySelector('.min-w-0.grow') && appearsAfterInDOM(el, referenceElement)) {
+                return { found: true, type: 'content_row', element: el };
             }
         }
 
         return { found: false };
     }
 
-    // Detect failure signal: new error appearing AFTER the original error position
-    function detectFailureSignalAfter(referenceElement, originalErrorText) {
-        // Look for error icons or error text
-        const errorIcons = document.querySelectorAll('svg[class*="error"], [class*="error-icon"]');
-        for (const icon of errorIcons) {
-            if (appearsAfterInDOM(icon, referenceElement)) {
-                return { found: true, type: 'error_icon', element: icon };
-            }
-        }
+    // Detect failure signal: check if the bottom Retry popup has reappeared.
+    // The error popup is shown at the bottom (not in the conversation), so we
+    // re-detect it by looking for a visible Retry button with nearby error text.
+    function detectFailureSignalAfter(panelSelector) {
+        const panel = panelSelector ? document.querySelector(panelSelector) : document;
+        if (!panel) return { found: false };
 
-        // Look for error text content
-        const allElements = document.querySelectorAll('*');
-        for (const el of allElements) {
-            const text = el.textContent || '';
-            // Check for new error messages (not the original one)
-            if ((text.includes('Error') || text.includes('terminated') || text.includes('failed'))
-                && text !== originalErrorText
-                && appearsAfterInDOM(el, referenceElement)
-                && el.offsetHeight > 0) {
-                return { found: true, type: 'error_text', element: el };
+        // Look for visible retry buttons with nearby error text (the popup reappeared)
+        const buttons = panel.querySelectorAll('button, .bg-ide-button-background');
+        for (const btn of buttons) {
+            const text = (btn.textContent || '').trim().toLowerCase();
+            if (text === 'retry' || text === 'try again') {
+                // Check visibility
+                const rect = btn.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                const style = window.getComputedStyle(btn);
+                if (style.display === 'none' || style.visibility === 'hidden') continue;
+
+                // Check if it has nearby error text (the popup)
+                if (findNearbyErrorText(btn)) {
+                    return { found: true, type: 'retry_popup_reappeared', element: btn };
+                }
             }
         }
 
         return { found: false };
     }
 
-    // Observe retry outcome by monitoring DOM changes
-    function observeRetryOutcome(errorContainer, originalErrorText) {
+    // Observe retry outcome by monitoring DOM changes.
+    // After clicking Retry, we wait for the "Continue" text to appear in the conversation,
+    // then watch for success signals (new AI output) or failure signals (Retry popup reappears).
+    function observeRetryOutcome(panelSelector) {
         return new Promise((resolve) => {
             const startTime = Date.now();
             let resolved = false;
+            let referenceElement = null;
+            const CONTINUE_SEARCH_DELAY = 2000; // wait 2s before looking for Continue text
 
             const checkInterval = setInterval(() => {
                 if (resolved) return;
 
                 const elapsed = Date.now() - startTime;
 
-                // Check for success signal
-                const success = detectSuccessSignalAfter(errorContainer);
-                if (success.found) {
-                    resolved = true;
-                    clearInterval(checkInterval);
-                    log(`[RetryObserver] Success detected: ${success.type}`);
-                    resolve({ success: true, reason: success.type });
-                    return;
+                // Phase 1: Wait a bit then find the "Continue" reference element
+                if (!referenceElement && elapsed >= CONTINUE_SEARCH_DELAY) {
+                    referenceElement = findContinueReference(panelSelector);
+                    if (referenceElement) {
+                        log(`[RetryObserver] Found 'Continue' reference element in conversation.`);
+                    } else {
+                        log(`[RetryObserver] 'Continue' reference not found yet, will keep trying...`);
+                    }
                 }
 
-                // Check for failure signal
-                const failure = detectFailureSignalAfter(errorContainer, originalErrorText);
-                if (failure.found) {
-                    resolved = true;
-                    clearInterval(checkInterval);
-                    log(`[RetryObserver] Failure detected: ${failure.type}`);
-                    resolve({ success: false, reason: failure.type });
-                    return;
+                // Phase 2: Once we have a reference, check for success/failure
+                if (referenceElement) {
+                    // Check for success signal
+                    const success = detectSuccessSignalAfter(referenceElement);
+                    if (success.found) {
+                        resolved = true;
+                        clearInterval(checkInterval);
+                        log(`[RetryObserver] Success detected: ${success.type}`);
+                        resolve({ success: true, reason: success.type });
+                        return;
+                    }
+                }
+
+                // Check for failure signal (Retry popup reappeared at bottom)
+                // Only check after some delay to avoid detecting the original popup
+                if (elapsed >= 3000) {
+                    const failure = detectFailureSignalAfter(panelSelector);
+                    if (failure.found) {
+                        resolved = true;
+                        clearInterval(checkInterval);
+                        log(`[RetryObserver] Failure detected: ${failure.type}`);
+                        resolve({ success: false, reason: failure.type });
+                        return;
+                    }
                 }
 
                 // Timeout - assume success if no failure signal (button click may have worked)
                 if (elapsed >= RETRY_OBSERVATION_TIMEOUT) {
                     resolved = true;
                     clearInterval(checkInterval);
-                    log(`[RetryObserver] Timeout reached, no clear signal. Assuming success.`);
+                    log(`[RetryObserver] Timeout reached (${RETRY_OBSERVATION_TIMEOUT / 1000}s), no clear signal. Assuming success.`);
                     resolve({ success: true, reason: 'timeout_no_failure' });
                 }
             }, 500); // Check every 500ms
@@ -938,18 +990,15 @@
                         await new Promise(r => setTimeout(r, delay));
                         log(`[Retry] Delay finished. Clicking now.`);
 
-                        // Find error container and record original state BEFORE clicking
-                        const errorContainer = findErrorContainer(el);
-                        const originalErrorText = errorContainer?.textContent || '';
-                        log(`[Retry] Error container found. Original text length: ${originalErrorText.length}`);
-
                         log(`Clicking: "${buttonText}"`);
                         el.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
                         clicked++;
 
                         // Use intelligent DOM observation instead of simple disappear check
+                        // After clicking Retry, a "Continue" message is sent into the conversation.
+                        // We observe for success (new AI output after Continue) or failure (Retry popup reappears).
                         log(`[RetryObserver] Starting observation for retry outcome...`);
-                        const outcome = await observeRetryOutcome(errorContainer, originalErrorText);
+                        const outcome = await observeRetryOutcome(panelSelector);
 
                         if (outcome.success) {
                             Analytics.trackClick(buttonText, log);
