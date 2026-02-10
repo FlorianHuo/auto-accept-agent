@@ -2,15 +2,15 @@
     "name": "auto-accept-agent",
     "displayName": "%ext.displayName%",
     "description": "%ext.description%",
-    "version": "8.9.7",
-    "publisher": "MunKhin",
+    "version": "8.9.9",
+    "publisher": "MichelB",
     "icon": "media/icon.png",
     "extensionKind": [
         "ui"
     ],
     "repository": {
         "type": "git",
-        "url": "https://github.com/MunKhin/auto-accept-agent"
+        "url": "https://github.com/MichelB/auto-accept-agent"
     },
     "categories": [
         "Machine Learning",

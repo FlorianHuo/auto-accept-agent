@@ -794,11 +794,15 @@
     // We use this as the reference point to detect subsequent success/failure.
     function findContinueReference(panelSelector) {
         const panel = panelSelector ? document.querySelector(panelSelector) : document;
-        if (!panel) return null;
+        if (!panel) {
+            log(`[findContinueRef] Panel not found for selector: ${panelSelector}`);
+            return null;
+        }
 
         // Look for elements whose direct text content is "Continue" (case-insensitive)
         const candidates = panel.querySelectorAll('p, span, div');
         let lastMatch = null;
+        let matchCount = 0;
         for (const el of candidates) {
             const directText = Array.from(el.childNodes)
                 .filter(n => n.nodeType === Node.TEXT_NODE)
@@ -806,8 +810,10 @@
                 .join('');
             if (directText.toLowerCase() === 'continue') {
                 lastMatch = el; // keep the last (most recent) one
+                matchCount++;
             }
         }
+        log(`[findContinueRef] Scanned ${candidates.length} candidates, found ${matchCount} 'Continue' matches. Using last match: ${lastMatch ? lastMatch.tagName : 'null'}`);
         return lastMatch;
     }
 
@@ -823,13 +829,17 @@
     // The model first shows "Thinking" then "Thought for Xs", and also outputs
     // prose content, search results, file analysis blocks, etc.
     function detectSuccessSignalAfter(referenceElement) {
-        if (!referenceElement) return { found: false };
+        if (!referenceElement) {
+            log(`[detectSuccess] No reference element provided, skipping.`);
+            return { found: false };
+        }
 
         // 1. Look for "Thinking" or "Thought for" text (AI thinking indicator)
         const spans = document.querySelectorAll('span.cursor-pointer, span');
         for (const el of spans) {
             const t = el.textContent?.trim() || '';
             if ((t === 'Thinking' || t.startsWith('Thought for')) && appearsAfterInDOM(el, referenceElement)) {
+                log(`[detectSuccess] Found thinking span: "${t}", tag=${el.tagName}, class="${el.className}"`);
                 return { found: true, type: 'thinking', element: el };
             }
         }
@@ -838,6 +848,7 @@
         const isolates = document.querySelectorAll('.isolate');
         for (const el of isolates) {
             if (appearsAfterInDOM(el, referenceElement)) {
+                log(`[detectSuccess] Found isolate block after reference, innerHTML preview: "${el.innerHTML.substring(0, 100)}..."`);
                 return { found: true, type: 'isolate_block', element: el };
             }
         }
@@ -846,6 +857,7 @@
         const fadeIns = document.querySelectorAll('.animate-fade-in');
         for (const el of fadeIns) {
             if (appearsAfterInDOM(el, referenceElement)) {
+                log(`[detectSuccess] Found animate-fade-in block after reference, text preview: "${(el.textContent || '').substring(0, 80)}..."`);
                 return { found: true, type: 'fade_in_block', element: el };
             }
         }
@@ -854,6 +866,7 @@
         const proseBlocks = document.querySelectorAll('[class*="prose"]');
         for (const el of proseBlocks) {
             if (appearsAfterInDOM(el, referenceElement)) {
+                log(`[detectSuccess] Found prose block after reference, text preview: "${(el.textContent || '').substring(0, 80)}..."`);
                 return { found: true, type: 'prose_block', element: el };
             }
         }
@@ -862,10 +875,12 @@
         const rows = document.querySelectorAll('.flex.flex-row');
         for (const el of rows) {
             if (el.querySelector('.min-w-0.grow') && appearsAfterInDOM(el, referenceElement)) {
+                log(`[detectSuccess] Found content row after reference, text preview: "${(el.textContent || '').substring(0, 80)}..."`);
                 return { found: true, type: 'content_row', element: el };
             }
         }
 
+        log(`[detectSuccess] No success signal found. Checked: ${spans.length} spans, ${isolates.length} isolates, ${fadeIns.length} fadeIns, ${proseBlocks.length} prose, ${rows.length} rows`);
         return { found: false };
     }
 
@@ -874,26 +889,42 @@
     // re-detect it by looking for a visible Retry button with nearby error text.
     function detectFailureSignalAfter(panelSelector) {
         const panel = panelSelector ? document.querySelector(panelSelector) : document;
-        if (!panel) return { found: false };
+        if (!panel) {
+            log(`[detectFailure] Panel not found for selector: ${panelSelector}`);
+            return { found: false };
+        }
 
         // Look for visible retry buttons with nearby error text (the popup reappeared)
         const buttons = panel.querySelectorAll('button, .bg-ide-button-background');
+        let retryBtnCount = 0;
         for (const btn of buttons) {
             const text = (btn.textContent || '').trim().toLowerCase();
             if (text === 'retry' || text === 'try again') {
+                retryBtnCount++;
                 // Check visibility
                 const rect = btn.getBoundingClientRect();
-                if (rect.width <= 0 || rect.height <= 0) continue;
+                if (rect.width <= 0 || rect.height <= 0) {
+                    log(`[detectFailure] Found retry btn "${text}" but invisible (size: ${rect.width}x${rect.height})`);
+                    continue;
+                }
                 const style = window.getComputedStyle(btn);
-                if (style.display === 'none' || style.visibility === 'hidden') continue;
+                if (style.display === 'none' || style.visibility === 'hidden') {
+                    log(`[detectFailure] Found retry btn "${text}" but hidden (display=${style.display}, visibility=${style.visibility})`);
+                    continue;
+                }
 
                 // Check if it has nearby error text (the popup)
-                if (findNearbyErrorText(btn)) {
+                const hasError = findNearbyErrorText(btn);
+                log(`[detectFailure] Visible retry btn "${text}" at (${Math.round(rect.left)},${Math.round(rect.top)}), nearbyError=${hasError}`);
+                if (hasError) {
                     return { found: true, type: 'retry_popup_reappeared', element: btn };
                 }
             }
         }
 
+        if (retryBtnCount > 0) {
+            log(`[detectFailure] Found ${retryBtnCount} retry buttons but none matched failure criteria`);
+        }
         return { found: false };
     }
 
@@ -907,18 +938,23 @@
             let referenceElement = null;
             const CONTINUE_SEARCH_DELAY = 2000; // wait 2s before looking for Continue text
 
+            log(`[RetryObserver] Observation started. panelSelector=${panelSelector}, timeout=${RETRY_OBSERVATION_TIMEOUT}ms, continueDelay=${CONTINUE_SEARCH_DELAY}ms`);
+            let checkCount = 0;
+
             const checkInterval = setInterval(() => {
                 if (resolved) return;
+                checkCount++;
 
                 const elapsed = Date.now() - startTime;
 
                 // Phase 1: Wait a bit then find the "Continue" reference element
                 if (!referenceElement && elapsed >= CONTINUE_SEARCH_DELAY) {
+                    log(`[RetryObserver] Check #${checkCount} (${elapsed}ms): Searching for 'Continue' reference...`);
                     referenceElement = findContinueReference(panelSelector);
                     if (referenceElement) {
-                        log(`[RetryObserver] Found 'Continue' reference element in conversation.`);
+                        log(`[RetryObserver] Found 'Continue' reference element: tag=${referenceElement.tagName}, text="${referenceElement.textContent?.substring(0, 50)}"`);
                     } else {
-                        log(`[RetryObserver] 'Continue' reference not found yet, will keep trying...`);
+                        log(`[RetryObserver] 'Continue' reference not found yet at ${elapsed}ms, will keep trying...`);
                     }
                 }
 
@@ -929,7 +965,7 @@
                     if (success.found) {
                         resolved = true;
                         clearInterval(checkInterval);
-                        log(`[RetryObserver] Success detected: ${success.type}`);
+                        log(`[RetryObserver] ✓ Success detected at ${elapsed}ms (check #${checkCount}): ${success.type}`);
                         resolve({ success: true, reason: success.type });
                         return;
                     }
@@ -942,17 +978,22 @@
                     if (failure.found) {
                         resolved = true;
                         clearInterval(checkInterval);
-                        log(`[RetryObserver] Failure detected: ${failure.type}`);
+                        log(`[RetryObserver] ✗ Failure detected at ${elapsed}ms (check #${checkCount}): ${failure.type}`);
                         resolve({ success: false, reason: failure.type });
                         return;
                     }
+                }
+
+                // Log periodic status every 5 checks (~2.5s)
+                if (checkCount % 5 === 0) {
+                    log(`[RetryObserver] Status at ${elapsed}ms (check #${checkCount}): ref=${referenceElement ? 'found' : 'searching'}, no signal yet`);
                 }
 
                 // Timeout - assume success if no failure signal (button click may have worked)
                 if (elapsed >= RETRY_OBSERVATION_TIMEOUT) {
                     resolved = true;
                     clearInterval(checkInterval);
-                    log(`[RetryObserver] Timeout reached (${RETRY_OBSERVATION_TIMEOUT / 1000}s), no clear signal. Assuming success.`);
+                    log(`[RetryObserver] ⏱ Timeout reached at ${elapsed}ms (${RETRY_OBSERVATION_TIMEOUT / 1000}s, ${checkCount} checks), ref=${referenceElement ? 'found' : 'NOT_FOUND'}. Assuming success.`);
                     resolve({ success: true, reason: 'timeout_no_failure' });
                 }
             }, 500); // Check every 500ms
