@@ -1411,7 +1411,7 @@
                         
                         if (ide === 'antigravity') {
                             // Antigravity: 使用更精确的选择器
-                            clicked = await performClick(['.bg-ide-button-background'], '#antigravity\\.agentPanel');
+                            clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '#antigravity\\.agentPanel');
                         } else {
                             // Cursor: 使用原有的选择器
                             clicked = await performClick(['button', '[class*="button"]', '[class*="anysphere"]'], '#workbench\\.parts\\.auxiliarybar');
