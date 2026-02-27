@@ -243,7 +243,7 @@
                 const scopeElement = document.querySelector(scopeSelector);
                 if (scopeElement) {
                     // 只在指定范围内搜索
-                    const scopeDoc = scopeElement.contentDocument || scopeElement.contentWindow?.document;
+                    const scopeDoc = scopeElement.contentDocument || scopeElement.contentWindow?.document || scopeElement;
                     const scopedResults = scopeDoc.querySelectorAll(selector);
                     results.push(...Array.from(scopedResults));
                 }
@@ -350,7 +350,7 @@
         const ide = state.currentMode || 'cursor';
         let panel = null;
         if (ide === 'antigravity') {
-            panel = queryAll('#antigravity\\.agentPanel').find(p => p.offsetWidth > 50);
+            panel = queryAll('.antigravity-agent-side-panel').find(p => p.offsetWidth > 50);
         } else {
             panel = queryAll('#workbench\\.parts\\.auxiliarybar').find(p => p.offsetWidth > 50);
         }
@@ -1032,6 +1032,7 @@
         let clicked = 0;
         let verified = 0;
         const uniqueFound = [...new Set(found)];
+        log(`Found ${uniqueFound.length} Clickable items`);
 
         for (const el of uniqueFound) {
             if (isAcceptButton(el)) {
@@ -1225,7 +1226,7 @@
             let clicked = 0;
             if (!hasBadge) {
                 // Click accept/run buttons (Antigravity specific selectors)
-                clicked = await performClick(['.bg-ide-button-background'], '#antigravity\\.agentPanel');
+                clicked = await performClick(['.bg-ide-button-background'], '.antigravity-agent-side-panel');
                 log(`[Loop] Cycle ${cycle}: Clicked ${clicked} accept buttons`);
             } else {
                 log(`[Loop] Cycle ${cycle}: Skipping clicks - conversation is DONE (has badge)`);
@@ -1411,7 +1412,7 @@
                         
                         if (ide === 'antigravity') {
                             // Antigravity: 使用更精确的选择器
-                            clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '#antigravity\\.agentPanel');
+                            clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '.antigravity-agent-side-panel');
                         } else {
                             // Cursor: 使用原有的选择器
                             clicked = await performClick(['button', '[class*="button"]', '[class*="anysphere"]'], '#workbench\\.parts\\.auxiliarybar');

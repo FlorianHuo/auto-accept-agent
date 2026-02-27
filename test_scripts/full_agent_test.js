@@ -128,7 +128,7 @@
         }
         if (buttons.includes("accept") || buttons.includes("retry")) {
             targetSelectors.push(".bg-ide-button-background", "button");
-            panelSelector = "#antigravity\\.agentPanel";
+            panelSelector = ".antigravity-agent-side-panel";
         }
 
         return performClick(targetSelectors, panelSelector);

@@ -109,7 +109,7 @@
             const ide = state.currentMode || 'cursor';
             let panel = null;
             if (ide === 'antigravity') {
-                panel = queryAll('#antigravity\\.agentPanel').find(p => p.offsetWidth > 50);
+                panel = queryAll('.antigravity-agent-side-panel').find(p => p.offsetWidth > 50);
             } else {
                 panel = queryAll('#workbench\\.parts\\.auxiliarybar').find(p => p.offsetWidth > 50);
             }

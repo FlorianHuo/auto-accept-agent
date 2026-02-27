@@ -18,7 +18,7 @@ export function autoAccept(buttons) {
 
     if (buttons.includes("accept") || buttons.includes("retry")) {
         targetSelectors.push(".bg-ide-button-background", "button")
-        panelSelector = "#antigravity\\.agentPanel"
+        panelSelector = ".antigravity-agent-side-panel"
     }
 
     utils.assert(targetSelectors.length > 0, "no target selectors found")

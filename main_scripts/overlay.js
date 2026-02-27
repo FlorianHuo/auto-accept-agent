@@ -50,7 +50,7 @@ function formatDuration(ms) {
 
 function findTargetPanel(ide) {
     if (ide == "antigravity") {
-        return queryAll('#antigravity\\.agentPanel').find(p => p.offsetWidth > 50) || null;
+        return queryAll('.antigravity-agent-side-panel').find(p => p.offsetWidth > 50) || null;
     } else if (ide == "cursor") {
         return queryAll('#workbench\\.parts\\.auxiliarybar').find(p => p.offsetWidth > 50) || null;
     }
