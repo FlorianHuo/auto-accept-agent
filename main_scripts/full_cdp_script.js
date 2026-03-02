@@ -236,7 +236,7 @@
 
     const queryAll = (selector, scopeSelector = null) => {
         const results = [];
-        
+
         if (scopeSelector) {
             // 限制搜索范围到指定的 panel
             try {
@@ -254,7 +254,7 @@
                 try { results.push(...Array.from(doc.querySelectorAll(selector))); } catch (e) { }
             });
         }
-        
+
         return results;
     };
 
@@ -1358,9 +1358,9 @@
             const lastStart = state.lastStartTime || 0;
             const now = Date.now();
             const recentThreshold = 3000; // 3 seconds
-            
-            if (state.isRunning && 
-                state.currentMode === ide && 
+
+            if (state.isRunning &&
+                state.currentMode === ide &&
                 state.isBackgroundMode === isBG &&
                 (now - lastStart) < recentThreshold) {
                 log(`Already running with same config recently, skipping`);
@@ -1406,10 +1406,67 @@
                     let noClickCount = 0;
                     const baseInterval = config.pollInterval || 1000;
                     const maxInterval = 5000; // 最大5秒间隔
-                    
+
                     while (state.isRunning && state.sessionID === sid) {
                         let clicked = 0;
-                        
+
+                        // 检测并处理"Step Requires Input"的Expand按钮
+                        if (ide === 'antigravity') {
+                            try {
+                                const panel = document.querySelector('.antigravity-agent-side-panel');
+                                if (panel) {
+                                    // 查找包含"Step Requires Input"的span元素
+                                    const stepSpans = Array.from(panel.querySelectorAll('span')).filter(el =>
+                                        el.textContent.includes('Step Requires Input')
+                                    );
+
+                                    if (stepSpans.length > 0) {
+                                        const stepElement = stepSpans[0];
+                                        // 找到最近的父容器（通常是flex容器）
+                                        const container = stepElement.closest('div');
+
+                                        if (container) {
+                                            // 再往上找一层到外层容器（contains both step info and expand button）
+                                            const parentContainer = container.parentNode;
+
+                                            if (parentContainer) {
+                                                const style = window.getComputedStyle(parentContainer);
+                                                const isContainerVisible = style.display !== 'none' &&
+                                                    style.visibility !== 'hidden' &&
+                                                    parentContainer.offsetWidth > 0 &&
+                                                    parentContainer.offsetHeight > 0;
+
+                                                if (isContainerVisible) {
+                                                    // 查找同级的Expand按钮（span元素，包含"Expand"文本）
+                                                    const expandButtons = Array.from(parentContainer.querySelectorAll('span')).filter(el => {
+                                                        const text = el.textContent.trim();
+                                                        return text.startsWith('Expand') || text === 'Expand';
+                                                    });
+
+                                                    if (expandButtons.length > 0) {
+                                                        const expandButton = expandButtons[0];
+                                                        const expandStyle = window.getComputedStyle(expandButton);
+                                                        const isExpandVisible = expandStyle.display !== 'none' &&
+                                                            expandStyle.visibility !== 'hidden' &&
+                                                            expandButton.offsetWidth > 0 &&
+                                                            expandButton.offsetHeight > 0;
+                                                        const isExpandInteractive = expandStyle.pointerEvents !== 'none' && expandStyle.cursor === 'pointer';
+
+                                                        if (isExpandVisible && isExpandInteractive) {
+                                                            log('[StepRequiresInput] Detected visible Step Requires Input, clicking Expand button...');
+                                                            expandButton.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (e) {
+                                log(`[StepRequiresInput] Error checking for Step Requires Input: ${e.message}`);
+                            }
+                        }
+
                         if (ide === 'antigravity') {
                             // Antigravity: 使用更精确的选择器
                             clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '.antigravity-agent-side-panel');
@@ -1417,21 +1474,21 @@
                             // Cursor: 使用原有的选择器
                             clicked = await performClick(['button', '[class*="button"]', '[class*="anysphere"]'], '#workbench\\.parts\\.auxiliarybar');
                         }
-                        
+
                         // 智能间隔：连续没有点击时增加间隔
                         if (clicked === 0) {
                             noClickCount++;
                         } else {
                             noClickCount = 0; // 重置计数
                         }
-                        
+
                         let interval = baseInterval;
                         if (noClickCount > 5) {
                             // 连续5次没有点击，增加间隔
                             interval = Math.min(baseInterval * Math.pow(1.5, noClickCount - 5), maxInterval);
                             log(`[Poll] No clicks for ${noClickCount} cycles, increasing interval to ${interval}ms`);
                         }
-                        
+
                         await new Promise(r => setTimeout(r, interval));
                     }
                 })();
