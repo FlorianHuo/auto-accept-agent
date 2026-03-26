@@ -676,7 +676,7 @@
         const text = (el.textContent || "").trim().toLowerCase();
         if (text.length === 0 || text.length > 50) return false;
         const patterns = ['accept', 'run', 'retry', 'apply', 'execute', 'confirm', 'allow once', 'allow'];
-        const rejects = ['skip', 'reject', 'cancel', 'close', 'refine'];
+        const rejects = ['skip', 'reject', 'cancel', 'close', 'refine', 'always run', 'always'];
         if (rejects.some(r => text.includes(r))) return false;
         if (!patterns.some(p => text.includes(p))) return false;
 
@@ -1226,7 +1226,13 @@
             let clicked = 0;
             if (!hasBadge) {
                 // Click accept/run buttons (Antigravity specific selectors)
-                clicked = await performClick(['.bg-ide-button-background'], '.antigravity-agent-side-panel');
+                const hasLoopPanel = !!document.querySelector('.antigravity-agent-side-panel');
+                if (hasLoopPanel) {
+                    clicked = await performClick(['.bg-ide-button-background'], '.antigravity-agent-side-panel');
+                } else {
+                    // Manager page: search with targeted selectors only (no broad 'button')
+                    clicked = await performClick(['.bg-ide-button-background', '.bg-primary', '.keep-changes', '.diff-hunk-button'], null);
+                }
                 log(`[Loop] Cycle ${cycle}: Clicked ${clicked} accept buttons`);
             } else {
                 log(`[Loop] Cycle ${cycle}: Skipping clicks - conversation is DONE (has badge)`);
@@ -1468,8 +1474,15 @@
                         }
 
                         if (ide === 'antigravity') {
-                            // Antigravity: 使用更精确的选择器
-                            clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '.antigravity-agent-side-panel');
+                            // Antigravity: Check if we're in normal workspace or Manager page
+                            const hasPanel = !!document.querySelector('.antigravity-agent-side-panel');
+                            if (hasPanel) {
+                                // Normal workspace: use panel-scoped selectors
+                                clicked = await performClick(['.bg-ide-button-background', '.bg-primary'], '.antigravity-agent-side-panel');
+                            } else {
+                                // Manager page: search with targeted selectors only (no broad 'button')
+                                clicked = await performClick(['.bg-ide-button-background', '.bg-primary', '.keep-changes', '.diff-hunk-button'], null);
+                            }
                         } else {
                             // Cursor: 使用原有的选择器
                             clicked = await performClick(['button', '[class*="button"]', '[class*="anysphere"]'], '#workbench\\.parts\\.auxiliarybar');
